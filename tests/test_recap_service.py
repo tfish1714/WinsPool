@@ -824,3 +824,74 @@ def test_extract_weekly_data_tie_is_not_credited_as_a_win(mock_load_data):
     assert "CUMULATIVE SEASON WINS (UP TO WEEK 1): 1" not in data_summary
 
 
+
+
+# --- Race for 1st and top 2 --------------------------------------------------
+
+from services.recap_service import _money_race_section
+
+
+def _money_schedule():
+    """Owner X loses to P1 and P2; result > 0 means the home owner won."""
+    rows = [(8, "P1", 5), (8, "P2", 5), (9, "P1", 5), (10, "P2", 5),
+            (11, "P1", UNDRAFTED_SENTINEL)]
+    return pd.DataFrame([
+        {"week": w, "fullName_away": "X", "fullName_home": h, "result": r}
+        for w, h, r in rows
+    ])
+
+
+def _line(text, player):
+    return next(l for l in text.splitlines() if l.startswith(f" {player}:"))
+
+
+def test_money_race_absent_before_week_10():
+    assert _money_race_section(_money_schedule(), 9) == ""
+
+
+def test_money_race_marks_newly_eliminated():
+    text = _money_race_section(_money_schedule(), 10)
+    assert "PLAYOFF RACE (THROUGH WEEK 10)" in text
+    assert _line(text, "X") == (
+        " X: 0 wins, max possible 1 -- 1st: NEWLY ELIMINATED this week | top 2: NEWLY ELIMINATED this week")
+    assert _line(text, "P1") == " P1: 2 wins, max possible 3 -- 1st: ALIVE | top 2: ALIVE"
+
+
+def test_money_race_marks_earlier_elimination():
+    line = _line(_money_race_section(_money_schedule(), 11), "X")
+    assert line.endswith("top 2: ELIMINATED earlier")
+    assert "NEWLY" not in line
+
+
+def test_money_race_ignores_results_after_recap_week():
+    later = _money_schedule()
+    later.loc[later["week"] == 11, "result"] = 5
+    assert _money_race_section(later, 10) == _money_race_section(_money_schedule(), 10)
+
+
+def test_money_race_empty_without_drafted_players():
+    schedule = pd.DataFrame([{"week": 10, "fullName_away": UNDRAFTED_SENTINEL,
+                              "fullName_home": UNDRAFTED_SENTINEL, "result": 3}])
+    assert _money_race_section(schedule, 10) == ""
+
+
+@patch("services.recap_service.load_data")
+def test_extract_weekly_data_includes_race_from_week_10(mock_load_data, sample_games_df):
+    players = pd.DataFrame([
+        {"playerId": 1, "fullName": "TFish", "email": "tfish@mock.com"},
+        {"playerId": 2, "fullName": "Bob", "email": "bob@mock.com"},
+    ])
+    draft_results = pd.DataFrame([{"season": 2024, "team": "BUF", "playerId": 1},
+                                  {"season": 2024, "team": "MIA", "playerId": 2}])
+    mock_load_data.return_value = (pd.DataFrame(), pd.DataFrame(), sample_games_df, players,
+                                   pd.DataFrame(), draft_results, pd.DataFrame())
+    with patch("services.recap_service.get_enriched_schedule") as mock_enriched, \
+            patch("services.recap_service.fetch_weekly_espn_data", return_value={}):
+        mock_enriched.return_value = pd.DataFrame([{
+            "week": 10, "home_team": "BUF", "away_team": "MIA",
+            "home_score": 20, "away_score": 17, "result": 3,
+            "playerId": 2, "playerId_home_draft": 1,
+            "fullName_home": "TFish", "fullName_away": "Bob",
+        }])
+        data_summary, _ = extract_weekly_data(2024, 10)
+    assert "PLAYOFF RACE (THROUGH WEEK 10)" in data_summary

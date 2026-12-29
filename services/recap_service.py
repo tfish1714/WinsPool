@@ -4,9 +4,9 @@ import math
 import re
 import requests
 import pandas as pd
-from services.constants import UNDRAFTED_SENTINEL
+from services.constants import UNDRAFTED_SENTINEL, PLAYOFF_RACE_MIN_WEEK
 from services.data_service import load_data, get_season_projection_blended
-from services.analysis_service import get_enriched_schedule, compute_team_records, format_team_record
+from services.analysis_service import get_enriched_schedule, compute_team_records, format_team_record, calculate_playoff_race
 from services.standings_push_service import standings_as_of, pool_ranking
 from services.ai_service import generate_weekly_summary, get_recap_prompt
 from services.db_service import save_weekly_recap
@@ -291,6 +291,34 @@ def _pool_wins_through(games, draft_results, players, year, week) -> dict:
     return {r["playerId"]: r["wins"] for r in pool_ranking(standings, draft_results, players, year)}
 
 
+def _money_race_section(schedule: pd.DataFrame, week: int) -> str:
+    """Who is still in the races for 1st and top 2 as of `week`; "" before
+    PLAYOFF_RACE_MIN_WEEK. Later results are hidden so a recap generated
+    afterwards reads as it would have that week."""
+    if week < PLAYOFF_RACE_MIN_WEEK:
+        return ""
+
+    def race_through(cutoff):
+        masked = schedule.copy()
+        masked.loc[masked["week"] > cutoff, "result"] = UNDRAFTED_SENTINEL
+        return {r["player"]: r for r in calculate_playoff_race(masked, pd.DataFrame())}
+
+    now, before = race_through(week), race_through(week - 1)
+    if not now:
+        return ""
+
+    def label(player, flag):
+        if not now[player][flag]:
+            return "ALIVE"
+        return "ELIMINATED earlier" if before[player][flag] else "NEWLY ELIMINATED this week"
+
+    lines = [f"PLAYOFF RACE (THROUGH WEEK {week}) -- 1st is the goal, 2nd also wins money:"]
+    for player, rec in now.items():
+        lines.append(f" {player}: {rec['current_wins']} wins, max possible {rec['max_wins']} -- "
+                     f"1st: {label(player, 'eliminated')} | top 2: {label(player, 'podium_eliminated')}")
+    return "\n".join(lines) + "\n\n"
+
+
 def extract_weekly_data(year, week):
     """
     Fetches results for the given week and identifies winners/bad beats, 
@@ -484,6 +512,8 @@ def extract_weekly_data(year, week):
                     movement_note = f" (+{wk_wins} this week, held #{p_rank})"
             data_summary += f" {rank}. {name} - {wins} wins{movement_note}\n"
         data_summary += "\n"
+
+    data_summary += _money_race_section(schedule, week)
 
     # Weekly Game Highlights & Key Context (scores, upsets, rivalry tags, stat leaders, storylines)
     # Focuses explicitly on Wins Pool players, head-to-head clashes, and team stats.

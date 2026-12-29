@@ -39,9 +39,20 @@ SYSTEM_INSTRUCTION = (
 
 
 
+MONEY_RACE_INSTRUCTION = (
+    "PLAYOFF RACE: 1st place is the goal and 2nd place also wins money. Without adding paragraphs, "
+    "lead with the race for 1st, then the fight for 2nd. Call out anyone NEWLY ELIMINATED from the top 2 "
+    "prominently, and anyone NEWLY ELIMINATED from 1st more briefly. Mention earlier eliminations only in "
+    "passing. Never say or imply a player is eliminated or has clinched unless the data says so."
+)
+
+
 def get_recap_prompt(prompt_data: str) -> str:
     """Combines the system instruction with the week's data."""
-    return f"{SYSTEM_INSTRUCTION}\n\nHere is the data for the week:\n{prompt_data}"
+    instruction = SYSTEM_INSTRUCTION
+    if "PLAYOFF RACE" in prompt_data:
+        instruction = f"{instruction}\n\n{MONEY_RACE_INSTRUCTION}"
+    return f"{instruction}\n\nHere is the data for the week:\n{prompt_data}"
     
 def get_draft_recap_prompt(prompt_data: str) -> str:
     """Combines the system instruction with the preseason draft data."""

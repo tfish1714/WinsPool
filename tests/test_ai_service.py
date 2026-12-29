@@ -88,3 +88,10 @@ def test_recap_in_the_requested_format_renders_as_headline_paragraphs_and_list()
     assert out.count("<p>") == 3                      # two body paragraphs + standings label
     assert "<strong>Sean Bailey</strong>" in out
     assert out.count("<li>") == 3 and "<ul>" in out
+
+
+def test_race_instruction_added_only_with_race_data():
+    from services.ai_service import get_recap_prompt, get_draft_recap_prompt, MONEY_RACE_INSTRUCTION
+    assert MONEY_RACE_INSTRUCTION in get_recap_prompt("PLAYOFF RACE (THROUGH WEEK 10)")
+    assert MONEY_RACE_INSTRUCTION not in get_recap_prompt("week 3 data")
+    assert MONEY_RACE_INSTRUCTION not in get_draft_recap_prompt("PLAYOFF RACE")
