@@ -12,6 +12,7 @@ from services.ai_service import generate_weekly_summary, get_recap_prompt
 from services.db_service import save_weekly_recap
 from services.cache_service import get_quarter_scores_season
 from services.utils import normalize_team_abbr
+from services.race_service import remaining_games, scenarios, status
 
 logger = logging.getLogger(__name__)
 
@@ -299,23 +300,35 @@ def _money_race_section(schedule: pd.DataFrame, week: int) -> str:
         return ""
 
     def race_through(cutoff):
+        """{player: record} with a state for 1st and for top 2 as of `cutoff`."""
         masked = schedule.copy()
         masked.loc[masked["week"] > cutoff, "result"] = UNDRAFTED_SENTINEL
-        return {r["player"]: r for r in calculate_playoff_race(masked, pd.DataFrame())}
+        race = {r["player"]: r for r in calculate_playoff_race(masked, pd.DataFrame())}
+        wins = {player: r["current_wins"] for player, r in race.items()}
+        games = remaining_games(masked)
+        for player, rec in race.items():
+            for key, goal, flag in (("first", 1, "eliminated"), ("top2", 2, "podium_eliminated")):
+                if rec[flag]:
+                    rec[key] = "ELIMINATED"
+                    continue
+                verdict = status(scenarios(player, wins, games, goal))
+                rec[key] = {"Clinched": "CLINCHED", "Tiebreaker": "TIEBREAKER"}.get(verdict, "ALIVE")
+        return race
 
     now, before = race_through(week), race_through(week - 1)
     if not now:
         return ""
 
-    def label(player, flag):
-        if not now[player][flag]:
-            return "ALIVE"
-        return "ELIMINATED earlier" if before[player][flag] else "NEWLY ELIMINATED this week"
+    def label(player, key):
+        state = now[player][key]
+        if state not in ("ELIMINATED", "CLINCHED"):
+            return state
+        return f"{state} earlier" if before[player][key] == state else f"NEWLY {state} this week"
 
     lines = [f"PLAYOFF RACE (THROUGH WEEK {week}) -- 1st is the goal, 2nd also wins money:"]
     for player, rec in now.items():
         lines.append(f" {player}: {rec['current_wins']} wins, max possible {rec['max_wins']} -- "
-                     f"1st: {label(player, 'eliminated')} | top 2: {label(player, 'podium_eliminated')}")
+                     f"1st: {label(player, 'first')} | top 2: {label(player, 'top2')}")
     return "\n".join(lines) + "\n\n"
 
 

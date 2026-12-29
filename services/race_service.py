@@ -94,7 +94,7 @@ def scenarios(player: str, wins: dict[str, int], games: list[Game], goal: int) -
             safe = not _two_can_reach(list(needs), span, against, losses, contested, need, free)
 
         rows.append(Row(extra, total, safe, needs))
-        if not safe and sum(n.need == 0 for n in needs.values()) >= goal:
+        if not safe and sum(wins[q] >= total for q in rivals) >= goal:
             break
     return rows
 

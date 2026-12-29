@@ -43,7 +43,8 @@ MONEY_RACE_INSTRUCTION = (
     "PLAYOFF RACE: 1st place is the goal and 2nd place also wins money. Without adding paragraphs, "
     "lead with the race for 1st, then the fight for 2nd. Call out anyone NEWLY ELIMINATED from the top 2 "
     "prominently, and anyone NEWLY ELIMINATED from 1st more briefly. Mention earlier eliminations only in "
-    "passing. Never say or imply a player is eliminated or has clinched unless the data says so."
+    "passing. Call out anyone NEWLY CLINCHED prominently. TIEBREAKER means a tie that tiebreakers will decide, "
+    "so do not name a winner of it. Never say or imply a player is eliminated or has clinched unless the data says so."
 )
 
 

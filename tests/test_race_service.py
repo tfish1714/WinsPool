@@ -118,3 +118,12 @@ def test_grid_view_cells_count_every_further_rival_win():
     assert view["rows"] == [
         {"extra": 1, "total": 3, "cells": ["there"]},   # lower rows are not repeated
     ]
+
+
+def test_no_winnable_row_is_left_out_of_the_grid():
+    games = [_g("A", "B")] * 2 + [_g("A", None)] * 5
+    wins = {"A": 0, "B": 3}
+    shown = {r.extra for r in scenarios("A", wins, games, 1)}
+    winnable = {o.get("A", 0) for o in _outcomes(games)
+                if wins["B"] + o.get("B", 0) < o.get("A", 0)}
+    assert winnable <= shown, f"missing rows {sorted(winnable - shown)}"

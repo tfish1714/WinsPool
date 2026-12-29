@@ -836,7 +836,8 @@ def _money_schedule():
     rows = [(8, "P1", 5), (8, "P2", 5), (9, "P1", 5), (10, "P2", 5),
             (11, "P1", UNDRAFTED_SENTINEL)]
     return pd.DataFrame([
-        {"week": w, "fullName_away": "X", "fullName_home": h, "result": r}
+        {"week": w, "fullName_away": "X", "fullName_home": h, "result": r,
+         "away_team": "XXX", "home_team": h}
         for w, h, r in rows
     ])
 
@@ -854,7 +855,7 @@ def test_money_race_marks_newly_eliminated():
     assert "PLAYOFF RACE (THROUGH WEEK 10)" in text
     assert _line(text, "X") == (
         " X: 0 wins, max possible 1 -- 1st: NEWLY ELIMINATED this week | top 2: NEWLY ELIMINATED this week")
-    assert _line(text, "P1") == " P1: 2 wins, max possible 3 -- 1st: ALIVE | top 2: ALIVE"
+    assert _line(text, "P1") == " P1: 2 wins, max possible 3 -- 1st: ALIVE | top 2: CLINCHED earlier"
 
 
 def test_money_race_marks_earlier_elimination():
@@ -870,7 +871,8 @@ def test_money_race_ignores_results_after_recap_week():
 
 
 def test_money_race_empty_without_drafted_players():
-    schedule = pd.DataFrame([{"week": 10, "fullName_away": UNDRAFTED_SENTINEL,
+    schedule = pd.DataFrame([{"week": 10, "away_team": "AAA", "home_team": "HHH",
+                              "fullName_away": UNDRAFTED_SENTINEL,
                               "fullName_home": UNDRAFTED_SENTINEL, "result": 3}])
     assert _money_race_section(schedule, 10) == ""
 
@@ -895,3 +897,27 @@ def test_extract_weekly_data_includes_race_from_week_10(mock_load_data, sample_g
         }])
         data_summary, _ = extract_weekly_data(2024, 10)
     assert "PLAYOFF RACE (THROUGH WEEK 10)" in data_summary
+
+
+def _results(rows):
+    """rows: (week, away_owner, home_owner, result); result > 0 means home won."""
+    return pd.DataFrame([
+        {"week": w, "fullName_away": a, "fullName_home": h, "result": r,
+         "away_team": a, "home_team": h} for w, a, h, r in rows])
+
+
+def test_money_race_reports_clinch_once_as_new_then_as_earlier():
+    schedule = _results([(9, "B", "A", 1), (10, "B", "A", 1), (11, "B", "A", UNDRAFTED_SENTINEL)])
+    schedule = pd.concat([schedule, _results([(11, "B", "C", UNDRAFTED_SENTINEL)])], ignore_index=True)
+    assert "1st: NEWLY CLINCHED this week" not in _money_race_section(schedule, 10)
+    done = schedule.copy()
+    done.loc[done["week"] == 11, "result"] = 1
+    assert "1st: NEWLY CLINCHED" not in _line(_money_race_section(done, 10), "B")
+    lead = _results([(10, "B", "A", 1), (10, "B", "A", 1), (11, "B", "C", UNDRAFTED_SENTINEL)])
+    assert "1st: NEWLY CLINCHED this week" in _line(_money_race_section(lead, 10), "A")
+    assert "1st: CLINCHED earlier" in _line(_money_race_section(lead, 11), "A")
+
+
+def test_money_race_reports_tiebreaker_when_nothing_is_left():
+    tied = _results([(10, "B", "A", 1), (10, "C", "B", 1), (10, "A", "C", 1)])
+    assert "1st: TIEBREAKER" in _line(_money_race_section(tied, 10), "A")
