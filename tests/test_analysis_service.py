@@ -45,8 +45,8 @@ def test_calculate_playoff_race_logic():
     assert bob_record["remaining_games"] == 1
     
     # Bob max_wins is 1. TFish current is 2. Bob cannot catch TFish.
-    catch_tfish_race = next(r for r in bob_record["race"] if r["target_player"] == "TFish")
-    assert catch_tfish_race["can_pass"] is False
+    assert bob_record["max_wins"] == 1
+    assert bob_record["eliminated"] is True
 
 
 def test_calculate_playoff_race_self_matchup_caps_max_wins_at_one():
@@ -132,98 +132,54 @@ def _hand_built_race():
     return {r["player"]: r for r in calculate_playoff_race(schedule, pd.DataFrame())}
 
 
-def test_magic_number_concrete_values_hand_computed():
-    race = _hand_built_race()
-    assert (race["A"]["current_wins"], race["A"]["max_wins"]) == (2, 3)
-    assert (race["B"]["current_wins"], race["B"]["max_wins"]) == (0, 1)
-    assert (race["C"]["current_wins"], race["C"]["max_wins"]) == (1, 2)
-    assert (race["D"]["current_wins"], race["D"]["max_wins"]) == (0, 1)
-    # first place: best opponent max - own wins + 1
-    assert race["A"]["magic_number"] == 1   # 2 - 2 + 1
-    assert race["B"]["magic_number"] == 4   # 3 - 0 + 1
-    assert race["C"]["magic_number"] == 3   # 3 - 1 + 1
-    assert race["D"]["magic_number"] == 4   # 3 - 0 + 1
-    # podium: 3rd-highest opponent max - own wins + 1, clamped at 0
-    assert race["A"]["podium_magic_number"] == 0   # opp max 2,1,1 -> 1 - 2 + 1 = 0
-    assert race["B"]["podium_magic_number"] == 2   # opp max 3,2,1 -> 1 - 0 + 1
-    assert race["C"]["podium_magic_number"] == 1   # opp max 3,1,1 -> 1 - 1 + 1
-    assert race["D"]["podium_magic_number"] == 2   # opp max 3,2,1 -> 1 - 0 + 1
-
-
 def test_eliminated_flags_hand_computed():
     race = _hand_built_race()
+    assert (race["A"]["current_wins"], race["A"]["max_wins"]) == (2, 3)
     assert race["A"]["eliminated"] is False        # nobody has 3 wins
-    assert race["B"]["eliminated"] is True         # A(2), C(1) already > B max 1
-    # A(2) only EQUALS C's max (2): C can still tie A and win on tiebreakers,
-    # so C is not eliminated (elimination needs an opponent's current wins
-    # strictly greater than this player's max wins).
+    assert race["B"]["eliminated"] is True         # A(2) already > B max 1
+    # A(2) only EQUALS C's max (2): C can still tie A and win on tiebreakers.
     assert race["C"]["eliminated"] is False
     assert race["D"]["eliminated"] is True
-    # only 2 opponents above B's max, need PODIUM_SIZE (3) for podium elimination
+    # only one player is above B's max; being out of the money needs two
     assert all(race[p]["podium_eliminated"] is False for p in "ABCD")
 
 
-def test_podium_eliminated_when_three_opponents_already_exceed_max():
+def test_out_of_money_needs_two_players_strictly_above_max():
+    # P1 and P2 have 2 wins; X can reach at most 1.
     schedule = _race_schedule([
-        ("X", "P1", 5), ("X", "P2", 5), ("X", "P3", 5), ("X", "P1", None),
-        ("X", "P1", 5), ("X", "P2", 5), ("X", "P3", 5),
+        ("X", "P1", 5), ("X", "P1", 5), ("X", "P2", 5), ("X", "P2", 5), ("X", "P1", None),
     ])
-    # P1..P3 each have 2 wins, strictly above X's max of 1.
     race = {r["player"]: r for r in calculate_playoff_race(schedule, pd.DataFrame())}
-    assert race["X"]["max_wins"] == 1
-    assert race["X"]["eliminated"] is True
     assert race["X"]["podium_eliminated"] is True
     assert race["P1"]["podium_eliminated"] is False
 
 
-def test_magic_number_zero_when_clinched():
-    # A already has 3 wins and nobody else can reach 3.
-    schedule = _race_schedule([("B", "A", 1), ("B", "A", 1), ("B", "A", 1)])
+def test_player_who_can_tie_for_second_is_not_eliminated():
+    schedule = _race_schedule([
+        ("X", "P1", 5), ("X", "P1", 5), ("X", "P2", 5), ("X", "P2", None),
+    ])
     race = {r["player"]: r for r in calculate_playoff_race(schedule, pd.DataFrame())}
-    assert race["A"]["current_wins"] == 3
-    assert race["A"]["magic_number"] == 0
-    assert race["A"]["podium_magic_number"] == 0
+    assert race["X"]["max_wins"] == 1 == race["P2"]["current_wins"]
+    assert race["X"]["podium_eliminated"] is False
 
 
-def test_magic_number_single_player_does_not_crash():
-    schedule = _race_schedule([("A", "A", 5)])
-    race = calculate_playoff_race(schedule, pd.DataFrame())
-    assert len(race) == 1
-    assert race[0]["magic_number"] == 0
-    assert race[0]["podium_magic_number"] == 0
-    assert race[0]["eliminated"] is False
-    assert race[0]["podium_eliminated"] is False
+def test_single_player_is_never_eliminated():
+    rec = calculate_playoff_race(_race_schedule([("A", "A", 5)]), pd.DataFrame())[0]
+    assert rec["eliminated"] is False
+    assert rec["podium_eliminated"] is False
 
 
-def test_magic_number_single_player_with_remaining_games():
-    schedule = _race_schedule([("A", "A", None), ("A", "A", None)])
-    race = calculate_playoff_race(schedule, pd.DataFrame())
-    assert len(race) == 1
-    assert race[0]["magic_number"] == 0
-    assert race[0]["podium_magic_number"] == 0
-    assert race[0]["eliminated"] is False
-
-
-def test_magic_number_two_players_podium_trivially_clinched():
-    # Fewer than PODIUM_SIZE opponents: podium is trivially clinched.
-    schedule = _race_schedule([("B", "A", 1), ("A", "B", None)])
-    race = {r["player"]: r for r in calculate_playoff_race(schedule, pd.DataFrame())}
-    assert race["A"]["podium_magic_number"] == 0
-    assert race["B"]["podium_magic_number"] == 0
-    assert race["B"]["podium_eliminated"] is False
-
-
-def test_existing_playoff_race_keys_unchanged():
+def test_playoff_race_record_keys():
     schedule = _race_schedule([("B", "A", -1), ("A", "B", None)])
     rec = calculate_playoff_race(schedule, pd.DataFrame())[0]
-    for key in ("player", "current_wins", "remaining_games", "max_wins", "race", "rank"):
-        assert key in rec
+    assert set(rec) == {"player", "current_wins", "remaining_games", "max_wins",
+                        "rank", "eliminated", "podium_eliminated"}
 
 
 def test_playoff_constants_importable():
     from services.constants import PLAYOFF_RACE_MIN_WEEK, PODIUM_SIZE
     assert PLAYOFF_RACE_MIN_WEEK == 10
-    assert PODIUM_SIZE == 3
+    assert PODIUM_SIZE == 2
 
 
 def test_completed_season_three_way_tie_at_top_nobody_eliminated():
@@ -235,7 +191,6 @@ def test_completed_season_three_way_tie_at_top_nobody_eliminated():
         assert race[p]["current_wins"] == race[p]["max_wins"] == 1
         assert race[p]["eliminated"] is False
         assert race[p]["podium_eliminated"] is False
-        assert race[p]["magic_number"] == 1
 
 
 from unittest.mock import patch

@@ -267,39 +267,16 @@ def create_what_if_scenario_matrix(schedule: pd.DataFrame, record_by_week: pd.Da
     return scenario_matrix
 
 
-def _kth_highest(values: List[int], k: int) -> Optional[int]:
-    """The k-th highest value (1-indexed), or None when fewer than k values exist."""
-    ordered = sorted(values, reverse=True)
-    return ordered[k - 1] if len(ordered) >= k else None
+def _flag_eliminated(records: List[Dict[str, Any]]) -> None:
+    """Set eliminated (from 1st) and podium_eliminated (from the money) in place.
 
-
-def _compute_magic_numbers(records: List[Dict[str, Any]]) -> None:
-    """Attach clinch and elimination magic numbers to each record in place.
-
-    magic_number: wins this player still needs to be strictly ahead of every
-    opponent's best possible finish (opponent_max_wins - current_wins + 1),
-    clamped at 0 (0 == clinched). podium_magic_number is the same test against
-    the PODIUM_SIZE-th best opponent, so at most PODIUM_SIZE - 1 opponents can
-    still reach the player. eliminated / podium_eliminated require an
-    opponent's CURRENT wins to be strictly greater than this player's best
-    possible total (max_wins): a tie on wins is decided by tiebreakers, so a
-    player who can still tie is not eliminated. podium_eliminated needs at
-    least PODIUM_SIZE such opponents.
+    An opponent counts against a player only when their CURRENT wins are
+    strictly greater than the player's best possible total (max_wins): a tie on
+    wins is decided by tiebreakers, so a player who can still tie is not out.
+    Being out of the money takes PODIUM_SIZE such opponents.
     """
     for rec in records:
-        others = [o for o in records if o is not rec]
-        other_max = [o['max_wins'] for o in others]
-        other_cur = [o['current_wins'] for o in others]
-
-        first_bar = max(other_max) if other_max else None
-        rec['magic_number'] = (
-            0 if first_bar is None else max(0, first_bar - rec['current_wins'] + 1)
-        )
-        podium_bar = _kth_highest(other_max, PODIUM_SIZE)
-        rec['podium_magic_number'] = (
-            0 if podium_bar is None else max(0, podium_bar - rec['current_wins'] + 1)
-        )
-        reached = sum(1 for c in other_cur if c > rec['max_wins'])
+        reached = sum(1 for o in records if o is not rec and o['current_wins'] > rec['max_wins'])
         rec['eliminated'] = reached >= 1
         rec['podium_eliminated'] = reached >= PODIUM_SIZE
 
@@ -310,8 +287,7 @@ def calculate_playoff_race(schedule: pd.DataFrame, standings_df: pd.DataFrame) -
       - current_wins: total wins so far
       - remaining_games: how many games they still have
       - max_wins: current_wins + remaining_games (best possible outcome)
-      - can_reach: dict of {target_player: True/False} — whether this player
-        can mathematically end up with more wins than target_player's CURRENT total
+      - eliminated / podium_eliminated: see _flag_eliminated
     
     Returns a list of dicts sorted by current_wins descending.
     """
@@ -357,29 +333,10 @@ def calculate_playoff_race(schedule: pd.DataFrame, standings_df: pd.DataFrame) -
     # Sort by current wins descending
     records.sort(key=lambda x: -x['current_wins'])
 
-    # For each player, determine which positions they can still mathematically reach
     for i, rec in enumerate(records):
-        race_info = []
-        for j, target in enumerate(records):
-            if j == i:
-                continue
-            position = j + 1
-            target_wins = target['current_wins']
-            # Can reach this player's position: max_wins must exceed target's CURRENT wins
-            can_pass = rec['max_wins'] > target_wins
-            # Gap: wins needed beyond what they have
-            gap = target_wins - rec['current_wins']
-            race_info.append({
-                'position': position,
-                'target_player': target['player'],
-                'target_wins': target_wins,
-                'gap': gap,
-                'can_pass': can_pass
-            })
-        rec['race'] = race_info
         rec['rank'] = i + 1
 
-    _compute_magic_numbers(records)
+    _flag_eliminated(records)
 
     if is_debug:
         logger.debug("calculate_playoff_race processing took %.3fs", time.time() - start_op)

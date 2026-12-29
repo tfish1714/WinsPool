@@ -5,7 +5,7 @@ import time
 import pandas as pd
 
 from services.constants import UNDRAFTED_SENTINEL as U
-from services.race_service import Game, Need, Row, remaining_games, scenarios, status, week_guide
+from services.race_service import Game, Need, Row, remaining_games, scenarios, status, week_guide, grid_view
 
 
 def _g(away_owner, home_owner, week=1, away="AAA", home="HHH"):
@@ -106,3 +106,15 @@ def test_week_10_is_fast():
         for goal in (1, 2):
             scenarios(player, wins, games, goal)
     assert time.perf_counter() - start < 5
+
+
+def test_grid_view_cells_count_every_further_rival_win():
+    # A and B play each other once; A wins 0 or 1 of that game.
+    wins = {"A Smith": 2, "Bo Jones": 3}
+    rows = scenarios("A Smith", wins, [_g("A Smith", "Bo Jones"), _g("Bo Jones", None)], 1)
+    view = grid_view(rows, wins, {"A Smith": 1, "Bo Jones": 2})
+    assert view["rivals"] == [{"name": "Bo Jones", "short": "Bo J", "left": 2}]
+    assert view["safe"] is None
+    assert view["rows"] == [
+        {"extra": 1, "total": 3, "cells": ["there"]},   # lower rows are not repeated
+    ]

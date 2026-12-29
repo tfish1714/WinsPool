@@ -10,11 +10,17 @@ YEAR = 3000
 client = TestClient(app)
 
 
-def _schedule():
+def _rows(rows):
+    """rows: (away_owner, home_owner, result); result > 0 means home won."""
     return pd.DataFrame([
-        {"fullName_away": "Ann", "fullName_home": "Bo", "result": -3, "week": 1},
-        {"fullName_away": "Ann", "fullName_home": "Bo", "result": -1000, "week": 2},
+        {"fullName_away": a, "fullName_home": h, "result": r, "week": i + 1,
+         "away_team": f"A{i}", "home_team": f"H{i}"}
+        for i, (a, h, r) in enumerate(rows)
     ])
+
+
+def _schedule():
+    return _rows([("Ann", "Bo", -3), ("Ann", "Bo", -1000)])
 
 
 def _load(week):
@@ -34,20 +40,29 @@ def _render(week, monkeypatch, schedule=None):
     return client.get(f"/playoff-race/{YEAR}")
 
 
-def test_magic_column_hidden_before_min_week(monkeypatch):
+def test_race_details_hidden_before_min_week(monkeypatch):
     resp = _render(PLAYOFF_RACE_MIN_WEEK - 1, monkeypatch)
     assert resp.status_code == 200
-    # Sanity: race cards did render, so absence is due to gating not an error.
-    assert "race-card" in resp.text
-    assert "data-magic-number" not in resp.text
+    # Sanity: the table did render, so absence is due to gating not an error.
+    assert "race-row" in resp.text and "Ann" in resp.text
+    assert " popover " not in resp.text
 
 
-def test_magic_column_shown_from_min_week(monkeypatch):
+def test_race_details_shown_from_min_week(monkeypatch):
     resp = _render(PLAYOFF_RACE_MIN_WEEK, monkeypatch)
     assert resp.status_code == 200
-    assert "race-card" in resp.text
-    assert "data-magic-number" in resp.text
-    assert "data-podium-magic-number" in resp.text
+    assert 'data-status="first"' in resp.text and 'data-status="top2"' in resp.text
+    assert " popover " in resp.text
+    assert "To win it (1st)" in resp.text and "To get paid (top 2)" in resp.text
+    assert "who to root for" in resp.text
+    assert "Magic #" not in resp.text and "Catch #" not in resp.text
+
+
+def test_out_of_money_player_has_no_popup(monkeypatch):
+    schedule = _rows([("X", "P1", 5), ("X", "P1", 5), ("X", "P2", 5), ("X", "P2", 5), ("X", "P1", -1000)])
+    resp = _render(PLAYOFF_RACE_MIN_WEEK, monkeypatch, schedule)
+    assert resp.text.count(" popover ") == 2      # P1 and P2, not X
+    assert resp.text.count(">Out<") == 2          # X, for 1st and for top 2
 
 
 def _wins_pool_frame():
@@ -141,20 +156,13 @@ def test_live_refresh_announces_patches_so_highlights_recompute():
     assert "standings:patched" in src
 
 
-def test_completed_season_three_way_tie_renders_tied_not_eliminated(monkeypatch):
-    # Cyclic results: Ann beats Bo, Bo beats Cy, Cy beats Ann -> 1 win each,
-    # no games left. A tie on wins is settled by tiebreakers, so nobody is
-    # eliminated and nobody has clinched; the cell must say so.
-    schedule = pd.DataFrame([
-        {"fullName_away": "Bo", "fullName_home": "Ann", "result": 3, "week": 1},
-        {"fullName_away": "Cy", "fullName_home": "Bo", "result": 3, "week": 2},
-        {"fullName_away": "Ann", "fullName_home": "Cy", "result": 3, "week": 3},
-    ])
+def test_completed_season_three_way_tie_renders_tiebreaker(monkeypatch):
+    # Cyclic results: 1 win each, no games left. Nobody is out or clinched.
+    schedule = _rows([("Bo", "Ann", 3), ("Cy", "Bo", 3), ("Ann", "Cy", 3)])
     resp = _render(PLAYOFF_RACE_MIN_WEEK, monkeypatch, schedule)
     assert resp.status_code == 200
-    assert resp.text.count("Tied (tiebreakers)") >= 3
-    assert "Magic #: <strong>Eliminated</strong>" not in resp.text
-    assert "Podium #: <strong>Eliminated</strong>" not in resp.text
+    assert resp.text.count(">Tiebreaker<") == 6
+    assert ">Out<" not in resp.text
 
 
 def test_wins_pool_page_hydrates_live_dot_server_side(monkeypatch):

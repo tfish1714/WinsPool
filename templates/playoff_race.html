@@ -3,106 +3,91 @@
 
 {% block title %}Playoff Race {{ year }}{% endblock %}
 
+{% macro pill(value, target) -%}
+{%- if value == "Out" -%}<span class="race-pill out">Out</span>
+{%- elif not value -%}<span class="race-none">&mdash;</span>
+{%- else -%}<button type="button" class="race-pill {{ 'help' if value == 'Needs help' else 'in' }}" popovertarget="{{ target }}">{{ value }}</button>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro grid(g, rule) -%}
+{% if not g.rows %}
+<p>You're in, whatever happens.</p>
+{% else %}
+<p>You're in if {{ rule }} the wins shown in your row.</p>
+<div class="race-grid-wrap">
+    <table class="race-grid">
+        <tr>
+            <th>You win</th><th>Total</th>
+            {% for r in g.rivals %}<th title="{{ r.name }}">{{ r.short }}<small>{{ r.left }} left</small></th>{% endfor %}
+        </tr>
+        {% if g.safe %}
+        <tr class="safe"><th>{{ g.safe.label }}</th><td>{{ g.safe.total }}+</td><td colspan="{{ g.rivals|length or 1 }}">You're in</td></tr>
+        {% endif %}
+        {% for row in g.rows %}
+        <tr><th>{{ row.extra }}</th><td>{{ row.total }}</td>{% for c in row.cells %}<td>{{ c }}</td>{% endfor %}</tr>
+        {% endfor %}
+    </table>
+</div>
+{% endif %}
+{%- endmacro %}
+
 {% block content %}
-
-
 <main class="dashboard-main">
     <div class="card-glass page-card">
         <header class="wp-top">
             <div>
                 <div class="eyebrow">NFL Wins Pool</div>
                 <h1 class="wp-h1">Playoff Race<span class="wp-year">/{{ year }}</span></h1>
-                <p style="color:var(--ink-2); margin:0.25rem 0 0; font-size:.9rem;">
-                    Shows whether each player can mathematically catch the players ahead of them based on remaining games.
+                <p class="race-intro">
+                    1st is the goal; 2nd also pays.
+                    {% if details_active %}Tap a status to see what has to happen.{% endif %}
                 </p>
-                {% if magic_active %}
-                <p style="color:var(--ink-2); margin:0.25rem 0 0; font-size:.8rem;">
-                    Magic #: wins (or opponent losses) still needed to finish strictly ahead of every opponent's best case. Podium #: same for a top-3 finish.
-                </p>
-                {% endif %}
             </div>
             <div class="wp-top-right">
                 {{ year_picker(available_years, year, "/playoff-race/") }}
             </div>
         </header>
 
-        <div class="race-container" style="margin-top: 2rem;">
+        <div class="race-table">
+            <div class="race-row race-head">
+                <span>#</span><span>Player</span><span class="race-wins">W</span><span>1st</span><span>Top 2</span>
+            </div>
             {% for rec in race %}
-            <div class="race-card {% if rec.rank == 1 %}leader{% endif %}">
-                <div class="race-header">
-                    <span class="race-rank">#{{ rec.rank }}</span>
-                    <span class="race-name">{{ rec.player }}</span>
-                    {% if rec.rank == 1 %}
-                    <span class="leader-tag"><i data-lucide="award"></i> Current Leader</span>
-                    {% endif %}
-                    {# Check if fully eliminated — can't pass anyone above them #}
-                    {% set can_pass_anyone = namespace(v=false) %}
-                    {% for r in rec.race %}
-                    {% if r.gap > 0 and r.can_pass %}{% set can_pass_anyone.v = true %}{% endif %}
-                    {% endfor %}
-                    {% if rec.rank > 1 and not can_pass_anyone.v and rec.remaining_games == 0 %}
-                    <span class="eliminated-tag">Eliminated</span>
-                    {% endif %}
-                </div>
-
-                <div class="race-stats">
-                    <div class="race-stat">Wins: <strong>{{ rec.current_wins }}</strong></div>
-                    <div class="race-stat">Remaining Games: <strong>{{ rec.remaining_games }}</strong></div>
-                    <div class="race-stat">Best Possible: <strong>{{ rec.max_wins }}</strong></div>
-                    {% if magic_active %}
-                    <div class="race-stat" data-magic-number>
-                        {% if rec.eliminated %}
-                        Magic #: <strong>Eliminated</strong>
-                        {% elif rec.magic_number == 0 %}
-                        Magic #: <strong>Clinched</strong>
-                        {% elif rec.magic_number == 1 and rec.current_wins == rec.max_wins %}
-                        Magic #: <strong>Tied (tiebreakers)</strong>
-                        {% else %}
-                        Magic #: <strong>{{ rec.magic_number }}</strong>
-                        {% endif %}
-                    </div>
-                    <div class="race-stat" data-podium-magic-number>
-                        {% if rec.podium_eliminated %}
-                        Podium #: <strong>Eliminated</strong>
-                        {% elif rec.podium_magic_number == 0 %}
-                        Podium #: <strong>Clinched</strong>
-                        {% elif rec.podium_magic_number == 1 and rec.current_wins == rec.max_wins %}
-                        Podium #: <strong>Tied (tiebreakers)</strong>
-                        {% else %}
-                        Podium #: <strong>{{ rec.podium_magic_number }}</strong>
-                        {% endif %}
-                    </div>
-                    {% endif %}
-                </div>
-
-                {% if rec.rank > 1 %}
-                <div class="race-targets">
-                    {% for r in rec.race %}
-                    {% if r.gap > 0 %}
-                    <span class="target-badge {% if r.can_pass %}can-pass{% else %}eliminated{% endif %}">
-                        {% if r.can_pass %}<i data-lucide="check-circle" style="width:14px;height:14px;"></i>{% else
-                        %}<i data-lucide="x-circle" style="width:14px;height:14px;"></i>{% endif %}
-                        Catch #{{ r.position }} {{ r.target_player }}
-                        ({{ '+' if r.gap > 0 else '' }}{{ r.gap }} wins needed)
-                    </span>
-                    {% endif %}
-                    {% endfor %}
-                </div>
-                <p class="summary-note">
-                    Best case scenario: {{ rec.max_wins }} wins
-                    ·
-                    Need {{ rec.remaining_games }} more win{{ 's' if rec.remaining_games != 1 else '' }} to match leader
-                </p>
-                {% else %}
-                <p class="summary-note">
-                    Leading the pool with {{ rec.current_wins }} wins.
-                    {% if rec.remaining_games > 0 %}{{ rec.remaining_games }} games remaining.{% else %}Season
-                    complete.{% endif %}
-                </p>
-                {% endif %}
+            <div class="race-row{% if rec.podium_eliminated %} is-out{% endif %}{% if rec.rank == 2 %} money-line{% endif %}">
+                <span>{{ rec.rank }}</span>
+                <span class="race-player"><strong>{{ rec.player }}</strong><small>{{ rec.remaining_games }} left &middot; max {{ rec.max_wins }}</small></span>
+                <span class="race-wins">{{ rec.current_wins }}</span>
+                <span data-status="first">{{ pill(rec.status_first if details_active else ("Out" if rec.eliminated else ""), "race-pop-" ~ rec.rank) }}</span>
+                <span data-status="top2">{{ pill(rec.status_top2 if details_active else ("Out" if rec.podium_eliminated else ""), "race-pop-" ~ rec.rank) }}</span>
             </div>
             {% endfor %}
         </div>
+
+        {% if details_active %}
+        {% for rec in race if rec.popup %}
+        <div popover id="race-pop-{{ rec.rank }}" class="race-pop">
+            <div class="race-pop-top">
+                <h2>{{ rec.player }}</h2>
+                <button type="button" popovertarget="race-pop-{{ rec.rank }}" popovertargetaction="hide">Close</button>
+            </div>
+            <h3>To win it (1st)</h3>
+            {% if rec.popup.first %}{{ grid(rec.popup.first, "no rival gets") }}{% else %}<p>Out of the running for 1st.</p>{% endif %}
+            <h3>To get paid (top 2)</h3>
+            {{ grid(rec.popup.top2, "no more than one rival gets") }}
+            {% set wk = rec.popup.week %}
+            {% if wk %}
+            <details class="race-week">
+                <summary>Week {{ wk.week }}: who to root for</summary>
+                {% if wk.yours %}<h4>Your games</h4><ul>{% for team, label in wk.yours %}<li><strong>{{ team }}</strong> ({{ label }})</li>{% endfor %}</ul>{% endif %}
+                {% if wk.root_for %}<h4>Root for</h4><ul>{% for team, label, rival in wk.root_for %}<li><strong>{{ team }}</strong> ({{ label }}), against {{ rival }}</li>{% endfor %}</ul>{% endif %}
+                {% if wk.rivals_meet %}<h4>Rivals play each other (one gets a win)</h4><ul>{% for label, a, b in wk.rivals_meet %}<li>{{ label }}: {{ a }} vs {{ b }}</li>{% endfor %}</ul>{% endif %}
+            </details>
+            {% endif %}
+            <p class="race-note">A rival's number counts every game, including ones against you. Ties go to tiebreakers.</p>
+        </div>
+        {% endfor %}
+        {% endif %}
     </div>
 </main>
 {% endblock %}

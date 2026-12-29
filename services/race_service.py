@@ -126,6 +126,61 @@ def status(rows: list[Row]) -> str:
     return "Needs help"
 
 
+def grid_view(rows: list[Row], wins: dict[str, int], games_left: dict[str, int]) -> dict:
+    """Template shape for one grid. A cell is the further wins (any game) a rival
+    needs to reach your total on that row."""
+    safe = [r.extra for r in rows if r.safe]
+    unsafe = [r for r in rows if not r.safe]
+    rivals = sorted({q for r in unsafe for q in r.needs}, key=lambda q: (-wins[q], q))
+
+    def cell(row, rival):
+        if rival not in row.needs:
+            return "-"
+        need = row.total - wins[rival]
+        return "there" if need <= 0 else f"{need}+"
+
+    safe_band = None
+    if safe:
+        low, high = min(safe), max(safe)
+        safe_band = {"label": str(low) if low == high else f"{low}-{high}",
+                     "total": wins_total(rows, low)}
+    return {
+        "rivals": [{"name": q, "short": _short(q), "left": games_left[q]} for q in rivals],
+        "safe": safe_band,
+        "rows": [{"extra": r.extra, "total": r.total, "cells": [cell(r, q) for q in rivals]}
+                 for r in unsafe],
+    }
+
+
+def wins_total(rows: list[Row], extra: int) -> int:
+    return next(r.total for r in rows if r.extra == extra)
+
+
+def _short(name: str) -> str:
+    first, *rest = name.split()
+    return f"{first} {rest[0][0]}" if rest else first
+
+
+def build_race_views(race: list[dict], games: list[Game]) -> None:
+    """Attach statuses, and for players still paid-eligible a popup view, to each record."""
+    wins = {r["player"]: r["current_wins"] for r in race}
+    games_left = {r["player"]: r["remaining_games"] for r in race}
+    alive = {r["player"] for r in race if not r["podium_eliminated"]}
+    for rec in race:
+        player, grids = rec["player"], {}
+        for key, goal, out in (("first", 1, rec["eliminated"]), ("top2", 2, rec["podium_eliminated"])):
+            if out:
+                rec[f"status_{key}"] = "Out"
+                continue
+            rows = scenarios(player, wins, games, goal)
+            rec[f"status_{key}"] = status(rows)
+            grids[key] = grid_view(rows, wins, games_left)
+        rec["popup"] = None
+        if not rec["podium_eliminated"]:
+            rec["popup"] = {"first": grids.get("first"), "top2": grids["top2"],
+                            "week": week_guide(player, games, alive)}
+
+
 def week_guide(player: str, games: list[Game], alive: set[str]) -> Optional[dict]:
     """Who to root for in the earliest week with unplayed games."""
     if not games:

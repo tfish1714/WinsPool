@@ -1,5 +1,6 @@
 """routes/standings_routes.py — Standings, week-by-week, and playoff race routes."""
 
+import logging
 import pandas as pd
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
@@ -10,11 +11,14 @@ from services.data_service import (
     get_latest_week_for_year, get_active_season,
 )
 from services.constants import PLAYOFF_RACE_MIN_WEEK
+from services.race_service import build_race_views, remaining_games
 from services.utils import abbreviate_player_name as _first_name, filter_season
 import services.db_service as db
 from services.session_service import decode_current_token
 import services.analysis_service as analysis
 from services.live_standings_service import _live_games_by_team
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter()
@@ -167,8 +171,12 @@ async def playoff_race_by_year(request: Request, year: int):
     try:
         schedule_enriched = analysis.get_enriched_schedule(games, draft_results, players, year)
         race_data = analysis.calculate_playoff_race(schedule_enriched, standings)
+        details_active = latest_week >= PLAYOFF_RACE_MIN_WEEK
+        if details_active:
+            build_race_views(race_data, remaining_games(schedule_enriched))
     except Exception:
-        race_data = []
+        logger.exception("Playoff race failed for %s", year)
+        race_data, details_active = [], False
 
     _yrs = get_available_years(all_draft_results, all_games, rules)
     if year not in _yrs:
@@ -176,7 +184,7 @@ async def playoff_race_by_year(request: Request, year: int):
 
     return templates.TemplateResponse(request, "playoff_race.html", {
         "race": race_data,
-        "magic_active": latest_week >= PLAYOFF_RACE_MIN_WEEK,
+        "details_active": details_active,
         "year": year,
         "current_year": get_active_season(all_games, all_draft_results, rules),
         "available_years": _yrs,

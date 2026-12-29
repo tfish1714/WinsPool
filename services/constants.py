@@ -111,8 +111,8 @@ PRESEASON_ELO_WEIGHTS = {
 # and appears once the active season reaches this week.
 PLAYOFF_RACE_MIN_WEEK = 10
 
-# "Podium" for the playoff-race magic number: finishing in the top N.
-PODIUM_SIZE = 3
+# Places that win money: 1st and 2nd.
+PODIUM_SIZE = 2
 
 # Canonical team abbreviation normalization: source-specific and historical
 # abbreviations -> the identifiers used throughout the repo. Single source of
